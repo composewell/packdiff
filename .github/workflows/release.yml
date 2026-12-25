@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Static binary, Linux x86_64
+    runs-on: ubuntu-latest
+    # Alpine has a static libc (musl), and packages GHC and cabal.
+    container: alpine:3.24
+    steps:
+      - run: apk add --no-cache cabal ghc git gmp-dev gmp-static musl-dev
+
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          cabal update
+          cabal build exe:packdiff --enable-executable-static
+          cp "$(cabal list-bin exe:packdiff --enable-executable-static)" .
+          strip packdiff
+
+      - name: Check that the binary is static
+        run: |
+          if readelf -l packdiff | grep INTERP; then exit 1; fi
+
+      - run: tar -czf packdiff-linux-x86_64.tar.gz packdiff LICENSE
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packdiff-linux-x86_64
+          path: packdiff-linux-x86_64.tar.gz
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packdiff-linux-x86_64
+
+      # The release exists already if the tag was created with it on the web.
+      - run: |
+          gh release view "$TAG" || gh release create "$TAG" --verify-tag --generate-notes
+          gh release upload "$TAG" packdiff-linux-x86_64.tar.gz --clobber

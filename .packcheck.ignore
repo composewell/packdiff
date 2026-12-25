@@ -1,5 +1,6 @@
 .packcheck.ignore
 .github/workflows/packcheck.yml
+.github/workflows/release.yml
 .gitignore
 cabal.project.Werror
 flake.lock
